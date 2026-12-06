@@ -62,6 +62,9 @@ public sealed class Notice
         var created = draft.CreatedAt ?? today;
         if (created < today.AddDays(-MaxBackdatingDays))
             return Error.Validation("Дата создания не может быть ранее чем три дня назад");
+        // Сутки запаса: «сегодня» считается по UTC, а у пользователя в Москве дата наступает на 3 часа раньше.
+        if (created > today.AddDays(1))
+            return Error.Validation("Дата создания не может быть в будущем");
 
         var number = TextRules.Clean(draft.Number);
         var reason = TextRules.Clean(draft.Reason);

@@ -19,7 +19,7 @@ public interface INoticeRepository
     Task<Notice?> GetDetailsAsync(int id, int? ownerRecipientId, CancellationToken ct);
     /// <summary>Отслеживаемый агрегат без дочерних коллекций — для изменений.</summary>
     Task<Notice?> GetForUpdateAsync(int id, int? ownerRecipientId, CancellationToken ct);
-    Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
+    Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, int? ownerRecipientId, CancellationToken ct);
     Task<bool> NumberExistsAsync(string number, CancellationToken ct);
     /// <summary>Очередная порция оповещений рассылки, ещё не прошедших доставку (с уведомлениями).</summary>
     Task<IReadOnlyList<Notice>> GetUndeliveredBroadcastBatchAsync(int broadcastId, int take, CancellationToken ct);

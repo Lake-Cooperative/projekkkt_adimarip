@@ -23,7 +23,9 @@ public sealed class NotificationService(
         if (!EnumNames.TryParse<DeliveryChannel>(input.Channel, out var channel))
             return Error.Validation("Недопустимый канал или адрес доставки");
 
-        var notice = await notices.GetForUpdateAsync(noticeId, ownerRecipientId: null, ct);
+        var owner = access.RecipientFilter();
+        if (owner.IsFailure) return owner.Error!;
+        var notice = await notices.GetForUpdateAsync(noticeId, owner.Value, ct);
         if (notice is null) return Error.NotFound("Оповещение не найдено");
 
         var sent = await DeliverAsync(notice, channel, input.RecipientAddress, AuditActions.DemoNotification, access, ct);
@@ -44,7 +46,9 @@ public sealed class NotificationService(
             !TextRules.HasLength(address, 1, Notification.MaxAddressLength))
             return Error.Validation("Выберите 1–50 записей, канал и тестовый адрес");
 
-        var selected = await notices.GetManyForUpdateAsync(ids, ct);
+        var owner = access.RecipientFilter();
+        if (owner.IsFailure) return owner.Error!;
+        var selected = await notices.GetManyForUpdateAsync(ids, owner.Value, ct);
         if (selected.Count != ids.Length)
             return Error.NotFound("Одно или несколько оповещений не найдены");
 

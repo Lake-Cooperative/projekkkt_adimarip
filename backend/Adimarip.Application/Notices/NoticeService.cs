@@ -61,7 +61,11 @@ public sealed class NoticeService(
         if (!EnumNames.TryParse<NoticeStatus>(raw, out var target))
             return Task.FromResult<Result<NoticeStatusChanged>>(Error.Validation($"Неизвестный статус: {raw}"));
 
-        return ChangeConcurrentlyAsync(id, ownerRecipientId: null,
+        // Роль с областью «свои» меняет статус только своих оповещений; чужое — 404, как при чтении.
+        var owner = access.RecipientFilter();
+        if (owner.IsFailure) return Task.FromResult<Result<NoticeStatusChanged>>(owner.Error!);
+
+        return ChangeConcurrentlyAsync(id, owner.Value,
             notice => notice.ChangeStatus(target, access.Username, input.Comment, clock.UtcNow), ct);
     }
 

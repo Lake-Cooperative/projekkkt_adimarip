@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Adimarip.Api.Security;
@@ -31,6 +32,12 @@ public static class SecurityRegistration
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentAccess, CurrentAccess>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+        // Число доверенных прокси перед API (по умолчанию 1: nginx или прокси хостинга).
+        // Сами заголовки включаются переменной ASPNETCORE_FORWARDEDHEADERS_ENABLED=true.
+        var forwardLimit = config.GetValue<int?>("ForwardedHeaders:ForwardLimit");
+        if (forwardLimit is > 0)
+            services.Configure<ForwardedHeadersOptions>(options => options.ForwardLimit = forwardLimit);
 
         services.AddRateLimiter(options =>
         {

@@ -26,6 +26,10 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 var app = builder.Build();
 ProductionSafetyGuard.Verify(app.Environment, app.Configuration);
 
+app.UseJsonExceptionHandler();
+if (!app.Environment.IsDevelopment())
+    app.UseSecurityHeaders();
+
 // В сборке «одним контейнером» (корневой Dockerfile) API раздаёт и интерфейс из wwwroot.
 app.UseDefaultFiles();
 app.UseStaticFiles();

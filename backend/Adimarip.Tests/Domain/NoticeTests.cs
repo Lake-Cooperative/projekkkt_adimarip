@@ -31,6 +31,19 @@ public sealed class NoticeTests
     public void Register_accepts_creation_date_exactly_three_days_ago() =>
         Assert.True(Notice.Register(TestData.Draft(created: TestData.Today.AddDays(-3)), "op", TestData.Now).IsSuccess);
 
+    [Fact]
+    public void Register_rejects_creation_date_in_the_future()
+    {
+        var result = Notice.Register(TestData.Draft(created: TestData.Today.AddDays(2), deadline: TestData.Today.AddDays(5)), "op",
+            TestData.Now);
+
+        Assert.Equal(ErrorKind.Validation, result.Error!.Kind);
+    }
+
+    [Fact]
+    public void Register_accepts_tomorrow_for_time_zone_difference() =>
+        Assert.True(Notice.Register(TestData.Draft(created: TestData.Today.AddDays(1)), "op", TestData.Now).IsSuccess);
+
     [Theory]
     [InlineData("AB", "Причина")]
     [InlineData("AD-1", "   ")]

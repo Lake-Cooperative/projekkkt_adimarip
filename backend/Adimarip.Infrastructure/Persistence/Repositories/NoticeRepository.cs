@@ -66,8 +66,8 @@ internal sealed class NoticeRepository(AdimaripDbContext db) : INoticeRepository
     public Task<Notice?> GetForUpdateAsync(int id, int? ownerRecipientId, CancellationToken ct) =>
         Visible(db.Notices, ownerRecipientId).FirstOrDefaultAsync(n => n.Id == id, ct);
 
-    public async Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, CancellationToken ct) =>
-        await db.Notices.Where(n => ids.Contains(n.Id)).OrderBy(n => n.Id).ToListAsync(ct);
+    public async Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, int? ownerRecipientId, CancellationToken ct) =>
+        await Visible(db.Notices, ownerRecipientId).Where(n => ids.Contains(n.Id)).OrderBy(n => n.Id).ToListAsync(ct);
 
     public Task<bool> NumberExistsAsync(string number, CancellationToken ct) =>
         db.Notices.AnyAsync(n => n.Number == number, ct);

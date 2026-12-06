@@ -9,7 +9,9 @@ public sealed class AppealService(INoticeRepository notices, IUnitOfWork unitOfW
 {
     public async Task<Result<AppealCreated>> FileAsync(UserAccess access, int noticeId, AppealInput input, CancellationToken ct)
     {
-        var notice = await notices.GetForUpdateAsync(noticeId, ownerRecipientId: null, ct);
+        var owner = access.RecipientFilter();
+        if (owner.IsFailure) return owner.Error!;
+        var notice = await notices.GetForUpdateAsync(noticeId, owner.Value, ct);
         if (notice is null) return Error.NotFound("Оповещение не найдено");
 
         var appeal = notice.FileAppeal(input.Type, input.Text, access.Username, clock.UtcNow);

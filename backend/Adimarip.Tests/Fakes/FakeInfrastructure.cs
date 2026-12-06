@@ -50,8 +50,8 @@ internal sealed class InMemoryStore : INoticeRepository, IRecipientRepository, I
     public Task<Notice?> GetDetailsAsync(int id, int? owner, CancellationToken ct) => GetForUpdateAsync(id, owner, ct);
     public Task<Notice?> GetForUpdateAsync(int id, int? owner, CancellationToken ct) =>
         Task.FromResult(Notices.FirstOrDefault(n => n.Id == id && (owner is null || n.RecipientId == owner)));
-    public Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<Notice>>(Notices.Where(n => ids.Contains(n.Id)).ToList());
+    public Task<IReadOnlyList<Notice>> GetManyForUpdateAsync(IReadOnlyCollection<int> ids, int? owner, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Notice>>(Notices.Where(n => ids.Contains(n.Id) && (owner is null || n.RecipientId == owner)).ToList());
     public Task<bool> NumberExistsAsync(string number, CancellationToken ct) => Task.FromResult(Notices.Any(n => n.Number == number));
     public Task<IReadOnlyList<Notice>> GetUndeliveredBroadcastBatchAsync(int broadcastId, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Notice>>(Notices
