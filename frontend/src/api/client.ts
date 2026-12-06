@@ -47,11 +47,17 @@ function expireSession() {
 /** Единая точка обращения к API: заголовки, разбор ошибок, авто-выход при 401. */
 export async function request<T>(method: Method, path: string, session: Session | null, body?: unknown): Promise<T> {
   const hasBody = body !== undefined;
-  const response = await fetch(`${apiBase}${path}`, {
-    method,
-    headers: headersFor(session, hasBody),
-    body: hasBody ? JSON.stringify(body) : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      method,
+      headers: headersFor(session, hasBody),
+      body: hasBody ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    // Сетевая ошибка (API недоступно, нет связи): иначе браузер покажет английское «Failed to fetch».
+    throw new ApiError(0, 'Сервер недоступен. Проверьте подключение и повторите попытку.');
+  }
 
   if (!response.ok) {
     if (response.status === 401 && session) expireSession();

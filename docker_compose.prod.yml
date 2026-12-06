@@ -27,6 +27,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8081
+      # Цепочка Caddy -> nginx -> API: реальный IP клиента — второй с конца в X-Forwarded-For.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ForwardedHeaders__ForwardLimit: "2"
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-adimarip};Username=${POSTGRES_USER:-adimarip};Password=${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
       Jwt__Key: ${JWT_SECRET:?Configure random JWT_SECRET of 32+ bytes}
       Demo__Enabled: "false"

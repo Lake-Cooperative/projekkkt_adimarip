@@ -33,3 +33,5 @@ DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 # В образе может не быть библиотеки ICU; приложению хватает инвариантной культуры.
 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1"
 ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true"
+# Явно: облачный стенд работает как Production (демо-режим и демо-секреты запрещены ProductionSafetyGuard).
+ASPNETCORE_ENVIRONMENT = "Production"

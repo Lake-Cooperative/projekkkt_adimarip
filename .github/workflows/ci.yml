@@ -29,6 +29,8 @@ jobs:
           npm run build
       - name: Check Python scripts
         run: python3 -m py_compile tests/api_acceptance.py
+      - name: Check shell scripts
+        run: bash -n tests/health-smoke.sh scripts/backup-db.sh scripts/restore-db.sh
 
   integration:
     needs: build
@@ -51,6 +53,8 @@ jobs:
           done
           docker compose -f docker_compose.yml logs backend
           exit 1
+      - name: Health smoke check
+        run: bash tests/health-smoke.sh http://localhost:8081
       - name: Exercise JWT, roles, notices and audit
         run: python3 tests/api_acceptance.py
       - name: Verify SQL invariants

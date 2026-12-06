@@ -10,7 +10,7 @@
 POSTGRES_DB=adimarip
 POSTGRES_USER=adimarip
 POSTGRES_PASSWORD=use_a_long_random_database_password
-JWT_SECRET=use_at_least_32_random_bytes_generated_once
+JWT_SECRET=use_at_least_32_random_bytes_generated_once   # обязателен: openssl rand -base64 48
 DEMO_ENABLED=true
 DEMO_PASSWORD=another_unique_long_password
 ASPNETCORE_ENVIRONMENT=Development

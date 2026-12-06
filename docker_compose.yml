@@ -28,8 +28,11 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:8081
+      # API стоит за nginx: без этого все пользователи делят один лимит попыток входа (IP контейнера nginx).
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-adimarip};Username=${POSTGRES_USER:-adimarip};Password=${POSTGRES_PASSWORD:-adimarip_dev_password}
-      Jwt__Key: ${JWT_SECRET:-LOCAL_DEMO_CHANGE_THIS_JWT_SIGNING_KEY_32CHARS_MIN}
+      # Ключа по умолчанию нет: публичный ключ из репозитория позволил бы подделать токен любого пользователя.
+      Jwt__Key: ${JWT_SECRET:?Задайте JWT_SECRET в .env (см. README, раздел «Запуск через Docker»)}
       Demo__Enabled: ${DEMO_ENABLED:-true}
       Demo__Password: ${DEMO_PASSWORD:-demo-password-change-me}
       # Имитация доставки: параллелизм рассылки и доля временных сбоев (для демонстрации повторов).

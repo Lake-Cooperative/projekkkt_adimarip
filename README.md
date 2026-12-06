@@ -3,7 +3,7 @@
 Учебный проект [кооператива «Озеро»](https://github.com/Lake-Cooperative) по основам ООП. Используются только вымышленные данные;
 внешняя доставка SMS/e-mail **имитируется**.
 
-**Текущее состояние (19.11.2026):** полноценный реестр с ролями и правами, массовым оповещением работников и кастомными ролями.
+**Текущее состояние (06.12.2026):** полноценный реестр с ролями и правами, массовым оповещением работников и кастомными ролями.
 Что нового — [`docs/RELEASE_70.md`](docs/RELEASE_70.md), устройство кода и паттерны — [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 контракт API — [`docs/API.md`](docs/API.md), план — [`docs/ROADMAP_PRERELEASE.md`](docs/ROADMAP_PRERELEASE.md),
 перечень всей документации — [`docs/README.md`](docs/README.md).
@@ -22,7 +22,9 @@
 Нужны Docker Engine + Compose plugin и доступ к Docker Hub, NuGet и npm (для сборки образов).
 
 ```bash
-cp .env.example .env          # необязательно: демонстрационные значения уже заданы в compose
+cp .env.example .env
+# Ключ подписи JWT обязателен и у каждого свой (без него compose не запустится):
+sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env
 docker compose -f docker_compose.yml up --build
 ```
 
