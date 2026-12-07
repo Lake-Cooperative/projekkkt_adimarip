@@ -53,3 +53,56 @@ curl -f https://registry.example.org/api/ready
 читайте `docs/DATABASE_MIGRATIONS.md`. Автоматическое применение миграций при
 старте API удобно для учебного стенда, но должно быть вынесено из web-процесса
 перед серьёзной эксплуатацией.
+
+## Автоматический деплой (CD)
+
+`.github/workflows/cd.yml` запускается на каждый push в `main` и на теги `v*`
+(плюс ручной запуск через *Actions → CD → Run workflow*). Конвейер:
+
+1. Ждёт успешного CI (`.github/workflows/ci.yml`) на том же коммите.
+2. Собирает образы `backend` и `frontend` и публикует их в GitHub Container
+   Registry: `ghcr.io/<repo>-backend` и `ghcr.io/<repo>-frontend`. Теги:
+   для `main` — `<ветка>-<коммит>` и `latest`, для тега — имя тега.
+3. При заданных секретах (ниже) деплоит на сервер по SSH: делает резервную
+   копию БД (`scripts/backup-db.sh`), переключает репозиторий на тот же коммит,
+   тянет образы и выполняет `docker compose -f docker_compose.cd.yml up -d`,
+   затем проверяет `/api/ready`. `docker_compose.cd.yml` использует то же имя
+   проекта (`adimarip-prod`), что и `docker_compose.prod.yml`, поэтому
+   обновление происходит на месте: контейнеры и том `pgdata` переиспользуются.
+
+Если секреты не заданы, шаг 3 пропускается (образы при этом публикуются).
+
+### Секреты и переменные
+
+| Имя | Тип | Обязателен | Назначение |
+|---|---|---|---|
+| `DEPLOY_SSH_HOST` | secret | да | Адрес сервера (DNS или IP). |
+| `DEPLOY_SSH_USER` | secret | да | Пользователь SSH с доступом к каталогу деплоя. |
+| `DEPLOY_SSH_KEY` | secret | да | Приватный ключ SSH; публичная часть — в `~/.ssh/authorized_keys` сервера. |
+| `DEPLOY_GHCR_PAT` | secret | нет | PAT с `read:packages`, чтобы сервер тянул приватные образы. |
+| `DEPLOY_GHCR_USERNAME` | secret | нет | Имя пользователя ghcr.io для `DEPLOY_GHCR_PAT` (по умолчанию — автор запуска workflow). |
+| `DEPLOY_PATH` | variable | нет | Каталог с репозиторием и `.env` на сервере (по умолчанию `/opt/adimarip`). |
+
+Образы, опубликованные через `GITHUB_TOKEN`, по умолчанию приватные. Чтобы
+сервер тянул их без PAT, измените visibility пакетов `*-backend` и
+`*-frontend` во вкладке Packages репозитория, либо задайте `DEPLOY_GHCR_PAT`.
+
+### Подготовка сервера
+
+1. Клон репозитория в `DEPLOY_PATH` с remote `origin`, указывающим на этот
+   репозиторий, и `.env` из раздела «Перед запуском». Пайплайн требует наличия
+   `.env`, но не создаёт и не изменяет его.
+2. Docker Engine + Compose plugin; каталог для резервных копий
+   (по умолчанию `~/adimarip-backups`).
+3. Свободный доступ на pull образов ghcr.io (public-пакеты или PAT).
+
+### Ручной запуск и откат
+
+```bash
+# Задеплоить конкретный тег образа (например, откат):
+ADIMARIP_IMAGE_TAG=v1.2.3 docker compose -f docker_compose.cd.yml up -d
+```
+
+После включения CD стенд обслуживается через `docker_compose.cd.yml`;
+`docker_compose.prod.yml` остаётся для ручной сборки из исходников (`up -d --build`).
+Миграции EF применяются при старте API, как описано выше.

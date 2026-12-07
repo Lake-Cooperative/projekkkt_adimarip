@@ -1,0 +1,72 @@
+# Профиль развёртывания из готовых образов ghcr.io (конвейер CD: .github/workflows/cd.yml).
+# Держите его синхронным с docker_compose.prod.yml: тот же адрес проекта (adimarip-prod),
+# поэтому обновление переиспользует существующие контейнеры и том pgdata.
+# Отличается только источника backend/frontend: образы вместо сборки из исходников.
+# Ручной запуск: укажите тег образа, например:
+#   ADIMARIP_IMAGE_TAG=v1.2.3 docker compose -f docker_compose.cd.yml up -d
+# (по умолчанию latest; пути образов можно переопределить ADIMARIP_BACKEND_IMAGE / ADIMARIP_FRONTEND_IMAGE).
+name: adimarip-prod
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-adimarip}
+      POSTGRES_USER: ${POSTGRES_USER:-adimarip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${ADIMARIP_BACKEND_IMAGE:-ghcr.io/lake-cooperative/projekkkt_adimarip-backend}:${ADIMARIP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8081
+      # Цепочка Caddy -> nginx -> API: реальный IP клиента — второй с конца в X-Forwarded-For.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ForwardedHeaders__ForwardLimit: "2"
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-adimarip};Username=${POSTGRES_USER:-adimarip};Password=${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+      Jwt__Key: ${JWT_SECRET:?Configure random JWT_SECRET of 32+ bytes}
+      Demo__Enabled: "false"
+      Bootstrap__Username: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      Bootstrap__Password: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+    expose:
+      - "8081"
+
+  frontend:
+    image: ${ADIMARIP_FRONTEND_IMAGE:-ghcr.io/lake-cooperative/projekkkt_adimarip-frontend}:${ADIMARIP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set public DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

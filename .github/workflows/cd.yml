@@ -1,0 +1,207 @@
+# CD: публикация образов в ghcr.io и (опционально) деплой на сервер по SSH.
+# Запускается после успешного CI (ci.yml) на том же коммите.
+# Требуемые секреты и подготовка сервера: docs/PRODUCTION_DEPLOYMENT.md, раздел «Автоматический деплой (CD)».
+name: CD
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+# Один деплой за раз: не запускаем две публикации/деплоя параллельно.
+concurrency:
+  group: cd-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # gh run list — ожидание результата CI
+  packages: write # публикация образов в ghcr.io
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      backend_image: ${{ steps.meta.outputs.backend_image }}
+      frontend_image: ${{ steps.meta.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for CI to pass on this commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 90); do
+            line="$(gh run list --commit "$GITHUB_SHA" --workflow "Build and API smoke tests" \
+              --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion // "")"' 2>/dev/null || true)"
+            case "$line" in
+              'completed success') echo 'CI passed.'; exit 0 ;;
+              'completed '*) echo "CI did not pass ($line)." >&2; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo 'CI did not complete within 15 minutes.' >&2
+          exit 1
+
+      - name: Compute image names and tags
+        id: meta
+        run: |
+          set -euo pipefail
+          repo="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          backend_image="ghcr.io/${repo}-backend"
+          frontend_image="ghcr.io/${repo}-frontend"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+            backend_tags="${backend_image}:${tag}"
+            frontend_tags="${frontend_image}:${tag}"
+          else
+            tag="${GITHUB_REF_NAME}-${GITHUB_SHA:0:7}"
+            backend_tags="${backend_image}:${tag}"
+            frontend_tags="${frontend_image}:${tag}"
+            if [[ "$GITHUB_REF_NAME" == "${{ github.event.repository.default_branch }}" ]]; then
+              backend_tags+=",${backend_image}:latest"
+              frontend_tags+=",${frontend_image}:latest"
+            fi
+          fi
+          {
+            echo "tag=$tag"
+            echo "backend_image=$backend_image"
+            echo "frontend_image=$frontend_image"
+            echo "backend_tags=$backend_tags"
+            echo "frontend_tags=$frontend_tags"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.backend_tags }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.frontend_tags }}
+          build-args: |
+            VITE_API_URL=
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check deploy secrets
+        id: gate
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -n "$DEPLOY_SSH_HOST" ] && [ -n "$DEPLOY_SSH_USER" ] && [ -n "$DEPLOY_SSH_KEY" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo "::notice::SSH-деплой пропущен: задайте секреты DEPLOY_SSH_HOST, DEPLOY_SSH_USER, DEPLOY_SSH_KEY. Образы опубликованы в ghcr.io."
+          fi
+
+      - name: Deploy over SSH
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_GHCR_PAT: ${{ secrets.DEPLOY_GHCR_PAT }}
+          DEPLOY_GHCR_USERNAME: ${{ secrets.DEPLOY_GHCR_USERNAME }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ needs.images.outputs.tag }}
+          BACKEND_IMAGE: ${{ needs.images.outputs.backend_image }}
+          FRONTEND_IMAGE: ${{ needs.images.outputs.frontend_image }}
+        run: |
+          set -euo pipefail
+
+          key="$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          chmod 600 "$key"
+          ssh-keyscan "$DEPLOY_SSH_HOST" >> "$RUNNER_TEMP/known_hosts" 2>/dev/null || true
+          ssh_cmd=(ssh -i "$key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts")
+          target="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}"
+          path="${DEPLOY_PATH:-/opt/adimarip}"
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            git_ref="$GITHUB_REF"
+          else
+            git_ref="$GITHUB_SHA"
+          fi
+
+          # Если задан PAT, логируем сервер в ghcr.io (нужно для приватных образов).
+          # PAT передаётся через stdin по SSH и не попадает в аргументы команд.
+          if [ -n "${DEPLOY_GHCR_PAT}" ]; then
+            ghcr_user="${DEPLOY_GHCR_USERNAME:-$GITHUB_ACTOR}"
+            printf '%s' "$DEPLOY_GHCR_PAT" | "${ssh_cmd[@]}" "$target" \
+              "docker login ghcr.io -u '$ghcr_user' --password-stdin" > /dev/null
+            echo 'Logged into ghcr.io on the deploy host.'
+          fi
+
+          "${ssh_cmd[@]}" "$target" \
+            "ADIMARIP_DEPLOY_PATH='$path' ADIMARIP_GIT_REF='$git_ref' ADIMARIP_IMAGE_TAG='$IMAGE_TAG' ADIMARIP_BACKEND_IMAGE='$BACKEND_IMAGE' ADIMARIP_FRONTEND_IMAGE='$FRONTEND_IMAGE' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$ADIMARIP_DEPLOY_PATH"
+          if [ ! -f .env ]; then
+            echo "ERROR: no .env in $ADIMARIP_DEPLOY_PATH (see docs/PRODUCTION_DEPLOYMENT.md)." >&2
+            exit 1
+          fi
+
+          # Синхронизируем репозиторий с разворачиваемым коммитом (compose-файлы, Caddyfile, скрипты бэкапа).
+          git fetch --prune --tags origin
+          git checkout --detach "$ADIMARIP_GIT_REF"
+
+          compose() { docker compose -f docker_compose.cd.yml "$@"; }
+
+          # Резервная копия БД перед обновлением (docs/PRODUCTION_DEPLOYMENT.md).
+          backup_dir="${ADIMARIP_BACKUP_DIR:-$HOME/adimarip-backups}"
+          mkdir -p "$backup_dir"
+          backup_file="$backup_dir/adimarip-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          COMPOSE_FILE=docker_compose.cd.yml bash scripts/backup-db.sh "$backup_file"
+
+          compose pull backend frontend
+          compose up -d
+
+          # Проверка живости: сначала через публичный домен, затем внутри сети compose.
+          domain="$(grep -E '^APP_DOMAIN=' .env | tail -n1 | cut -d= -f2- | tr -d '\r' || true)"
+          healthy=''
+          for _ in $(seq 1 30); do
+            if [ -n "$domain" ] && curl -fsS --max-time 5 "https://$domain/api/ready" > /dev/null 2>&1; then
+              healthy=1; break
+            fi
+            if compose exec -T frontend wget -q -O- http://backend:8081/api/ready > /dev/null 2>&1; then
+              healthy=1; break
+            fi
+            sleep 2
+          done
+          if [ -z "$healthy" ]; then
+            echo 'ERROR: health check failed after deploy.' >&2
+            compose ps >&2
+            compose logs --no-color --tail=100 backend frontend >&2
+            exit 1
+          fi
+          echo "Deployed $ADIMARIP_IMAGE_TAG; /api/ready is healthy."
+          REMOTE
