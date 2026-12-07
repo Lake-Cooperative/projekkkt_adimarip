@@ -4,7 +4,7 @@
 внешняя доставка SMS/e-mail **имитируется**.
 
 **Текущее состояние (06.12.2026):** полноценный реестр с ролями и правами, массовым оповещением работников и кастомными ролями.
-Что нового — [`docs/RELEASE_70.md`](docs/RELEASE_70.md), устройство кода и паттерны — [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+Что нового — [`docs/RELEASE_71.md`](docs/RELEASE_71.md), устройство кода и паттерны — [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 контракт API — [`docs/API.md`](docs/API.md), план — [`docs/ROADMAP_PRERELEASE.md`](docs/ROADMAP_PRERELEASE.md),
 перечень всей документации — [`docs/README.md`](docs/README.md).
 
