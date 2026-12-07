@@ -13,7 +13,7 @@ export function Header({ session, health, onLogout }: Props) {
         <span className="registry-monogram">А</span>
         <div>
           <strong>АДИМАРИП</strong>
-          <small>Единый реестр оповещений · учебная версия</small>
+          <small>Единый реестр оповещений версия</small>
         </div>
       </div>
       <div className="header-end">
